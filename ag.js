@@ -1,5 +1,5 @@
-// ag.js — AĞ KATMANI: uygulamanın buluta konuşan tek parçası
-// Ekran (ekran.js) HTTP bilmez; sadece bu dosyadaki fonksiyonları çağırır.
+// ag.js — AĞ KATMANI
+// Ekran katmanı bu dosyadaki fonksiyonları çağırır.
 
 class BulutHatasi extends Error {
   constructor(mesaj, kod) {
@@ -25,28 +25,7 @@ async function adresYap(yol) {
   return `${AYAR.DB_URL}/${yol}.json`;
 }
 
-// B1: tek kapı
-async function istekGonder(yontem, yol, veri) {
-  const adres = await adresYap(yol);
-  const secenek = { method: yontem, headers: { "Content-Type": "application/json" } };
-  if (veri !== undefined) secenek.body = JSON.stringify(veri);
-
-  const iptal = new AbortController();
-  const saat = setTimeout(() => iptal.abort(), AYAR.ZAMAN_ASIMI_MS);
-  let cevap, metin;
-  try {
-    cevap = await fetch(adres, { ...secenek, signal: iptal.signal });
-    metin = await cevap.text();
-  } catch (e) {
-    throw new BulutaUlasilamadi(e.name === "AbortError" ? "zaman aşımı" : "ağ hatası (" + e.message + ")");
-  } finally {
-    clearTimeout(saat);
-  }
-  if (!cevap.ok) throw new BulutHatasi(`HTTP ${cevap.status}: ${metin}`, cevap.status);
-  return metin ? JSON.parse(metin) : null;
-}
-
-// ------------------------------------------------- B9: tek kapı (tekrar denemeli)
+// B9: tek kapı (tekrar denemeli)
 async function istekGonder(yontem, yol, veri) {
   const adres = await adresYap(yol);
   const secenek = { method: yontem, headers: { "Content-Type": "application/json" } };
@@ -75,4 +54,26 @@ async function istekGonder(yontem, yol, veri) {
     if (deneme < AYAR.DENEME_SAYISI) await bekle(AYAR.BEKLEME_MS * 2 ** (deneme - 1));
   }
   throw new BulutaUlasilamadi(`${AYAR.DENEME_SAYISI} denemede de cevap alınamadı: ${sonHata}`);
+}
+
+// B2: Arıza bildirme
+async function arizaBildir(lab, cihaz, aciklama) {
+  const kayit = { lab, cihaz, aciklama, durum: "acik", zaman: new Date().toISOString() };
+  const cevap = await istekGonder("POST", AYAR.DUGUM, kayit);
+  return cevap.name;
+}
+
+// B3: Arızaları listeleme
+async function arizalariListele() {
+  return (await istekGonder("GET", AYAR.DUGUM)) || {};
+}
+
+// B4: Durum güncelleme
+async function durumGuncelle(kimlik, durum) {
+  return istekGonder("PATCH", `${AYAR.DUGUM}/${kimlik}`, { durum });
+}
+
+// B5: Arıza silme
+async function arizaSil(kimlik) {
+  await istekGonder("DELETE", `${AYAR.DUGUM}/${kimlik}`);
 }
